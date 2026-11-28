@@ -37,61 +37,88 @@ export default function Layout({
 
   return (
     <main className="shell">
-      {/* 左侧导航 */}
       <aside className="sidebar">
-        <div className="brand">WorkTogether</div>
-        <p className="sidebar-note">协作智能体演示系统</p>
-        <nav>
-          {NAV_ITEMS.map((item) => (
+        <div className="brand-lockup">
+          <span className="brand-mark">WT</span>
+          <div>
+            <div className="brand">WorkTogether</div>
+            <p className="sidebar-note">多人协作开发智能体</p>
+          </div>
+        </div>
+
+        <div className="prototype-badge">
+          <span className="prototype-dot" />
+          预立项原型 · 本地运行
+        </div>
+
+        <p className="nav-label">工作台</p>
+        <nav className="primary-nav" aria-label="主导航">
+          {NAV_ITEMS.map((item, index) => (
             <span
               key={item.key}
               className={`nav-item ${activePage === item.key ? "active" : ""}`}
               onClick={() => onNavigate(item.key)}
-              style={{ cursor: "pointer", display: "block", padding: "10px 16px", margin: "4px 0", borderRadius: "4px" }}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  onNavigate(item.key);
+                }
+              }}
             >
-              {item.label}
+              <span className="nav-index">{String(index + 1).padStart(2, "0")}</span>
+              <span>{item.label}</span>
             </span>
           ))}
         </nav>
+
+        <div className="sidebar-card">
+          <span className="sidebar-card-kicker">协作原则</span>
+          <strong>证据先于结论</strong>
+          <p>成员确认决定，智能体执行任务，系统保留测试与交接证据。</p>
+        </div>
+
+        <div className="sidebar-footer">
+          <span>Research Prototype</span>
+          <span>v0.1</span>
+        </div>
       </aside>
 
-      {/* 主内容区 */}
       <section className="content">
-        {/* 顶部状态栏 */}
         <header className="topbar">
-          <div>
-            <p className="eyebrow">当前成员：{member?.name ?? memberId}</p>
+          <div className="page-heading">
+            <p className="eyebrow">WorkTogether / {NAV_ITEMS.find((item) => item.key === activePage)?.label}</p>
             <h1>{snapshot?.project.name ?? "正在连接本地服务"}</h1>
+            <p className="page-subtitle">{snapshot?.project.repositoryName ?? "共享仓库正在载入"}</p>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-            <div className="member-chip" style={{ display: "flex", alignItems: "center", gap: "8px", padding: "6px 12px", backgroundColor: "#f3f4f6", borderRadius: "20px" }}>
-              <span className="dot" style={{ width: "8px", height: "8px", borderRadius: "50%", backgroundColor: member?.status === "online" ? "#10b981" : "#ef4444" }} />
-              <span>{member?.name}</span>
-              <span style={{ fontSize: "12px", color: "#666" }}>({member?.role})</span>
+          <div className="topbar-status">
+            <div className="member-chip">
+              <span className={`dot ${member?.status === "online" ? "online" : "offline"}`} />
+              <span className="member-copy">
+                <strong>{member?.name}</strong>
+                <small>{member?.role}</small>
+              </span>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", color: "#666" }}>
-              <span>计划：{planVersion}</span>
-              <span>|</span>
-              <span>
-                另一成员：
-                <span style={{ color: otherMember?.status === "online" ? "#10b981" : "#ef4444" }}>
-                  {otherMember?.name}（{otherMember?.status === "online" ? "在线" : "中断"}）
-                </span>
+            <div className="status-cluster">
+              <span className="status-label">计划版本</span>
+              <strong>{planVersion}</strong>
+              <span className={`presence ${otherMember?.status === "online" ? "online" : "offline"}`}>
+                <span />
+                {otherMember?.name ?? "另一成员"} {otherMember?.status === "online" ? "在线" : "中断"}
               </span>
             </div>
           </div>
         </header>
 
-        {/* 全局错误提示 */}
         {error && (
-          <section className="card error-card" style={{ backgroundColor: "#fef2f2", borderColor: "#fca5a5", marginBottom: "16px" }}>
+          <section className="card error-card">
             <h2>操作失败</h2>
             <p>{error}</p>
           </section>
         )}
 
-        {/* 页面内容 */}
-        <div style={{ marginTop: "24px" }}>{children}</div>
+        <div className="page-content">{children}</div>
       </section>
     </main>
   );
