@@ -7,6 +7,12 @@ import {
 const api: TeamApi = {
   getSnapshot: (memberId) =>
     ipcRenderer.invoke(IPC_CHANNELS.getSnapshot, memberId),
+  createProject: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.createProject, input),
+  switchProject: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.switchProject, input),
+  deleteProject: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.deleteProject, input),
   createRequirement: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.createRequirement, input),
   confirmRequirement: (input) =>

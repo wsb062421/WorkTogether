@@ -3,6 +3,29 @@ import { MEMBER_IDS } from "./contracts";
 
 const memberId = z.enum(MEMBER_IDS);
 
+export const createProjectSchema = z
+  .object({
+    actorId: memberId,
+    name: z.string().trim().min(2).max(80),
+    repositoryName: z.string().trim().min(2).max(160),
+    source: z.enum(["init", "clone"]),
+    repositoryUrl: z.string().trim().url().max(500).optional()
+  })
+  .superRefine((value, context) => {
+    if (value.source === "clone" && !value.repositoryUrl) {
+      context.addIssue({
+        code: "custom",
+        message: "克隆项目必须填写仓库地址",
+        path: ["repositoryUrl"]
+      });
+    }
+  });
+
+export const projectActionSchema = z.object({
+  actorId: memberId,
+  projectId: z.string().min(1)
+});
+
 export const createRequirementSchema = z.object({
   actorId: memberId,
   title: z.string().trim().min(2).max(80),

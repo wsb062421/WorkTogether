@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdtempSync,
   rmSync
 } from "node:fs";
@@ -10,7 +11,7 @@ import type {
 import type { Requirement } from "@shared/contracts";
 import { TeamAgentService } from "../src/main/services/TeamAgentService";
 import type { DeepSeekPlanner } from "../src/main/services/planning/DeepSeekPlanner";
-import type { DemoRepositoryService } from "../src/main/services/DemoRepositoryService";
+import { DemoRepositoryService } from "../src/main/services/DemoRepositoryService";
 import { SqliteStateStore } from "../src/main/storage/SqliteStateStore";
 
 const temporaryDirectories: string[] = [];
@@ -59,6 +60,96 @@ afterEach(() => {
 });
 
 describe("TeamAgentService day 2", () => {
+  it("creates, switches and deletes independent projects", async () => {
+    const store = createStore();
+    const repository = {
+      ensureWorkspace: vi.fn(),
+      deleteWorkspace: vi.fn()
+    } as unknown as DemoRepositoryService;
+    const planner = {
+      generate: vi.fn()
+    } as unknown as DeepSeekPlanner;
+    const service = new TeamAgentService(
+      store,
+      repository,
+      planner,
+      () => undefined
+    );
+
+    try {
+      const initialId = service.getSnapshot("member-a").project.id;
+      const created = await service.createProject({
+        actorId: "member-a",
+        name: "第二个项目",
+        repositoryName: "team/second",
+        source: "init"
+      });
+      expect(created.project.name).toBe("第二个项目");
+      expect(created.projects).toHaveLength(2);
+      expect(created.requirements).toHaveLength(0);
+
+      const switched = await service.switchProject({
+        actorId: "member-a",
+        projectId: initialId
+      });
+      expect(switched.project.id).toBe(initialId);
+
+      const deleted = await service.deleteProject({
+        actorId: "member-a",
+        projectId: created.project.id
+      });
+      expect(deleted.project.id).toBe(initialId);
+      expect(deleted.projects).toHaveLength(1);
+      expect(repository.deleteWorkspace).toHaveBeenCalledOnce();
+    } finally {
+      store.close();
+    }
+  });
+
+  it(
+    "initializes an isolated Git workspace for a newly created project",
+    async () => {
+      const directory = mkdtempSync(join(process.cwd(), ".tmp-projects-"));
+      temporaryDirectories.push(directory);
+      const store = new SqliteStateStore(join(directory, "state.sqlite"));
+      const repository = new DemoRepositoryService(
+        join(directory, "workspaces"),
+        join(process.cwd(), "demo-template"),
+        process.cwd()
+      );
+      const planner = {
+        generate: vi.fn()
+      } as unknown as DeepSeekPlanner;
+      const service = new TeamAgentService(
+        store,
+        repository,
+        planner,
+        () => undefined
+      );
+
+      try {
+        await service.initialize();
+        const created = await service.createProject({
+          actorId: "member-a",
+          name: "独立项目",
+          repositoryName: "team/independent",
+          source: "init"
+        });
+        const workspace = join(
+          directory,
+          "workspaces",
+          created.project.workspaceDirectory
+        );
+        expect(existsSync(join(workspace, ".git"))).toBe(true);
+        expect(existsSync(join(workspace, "README.md"))).toBe(true);
+        expect(created.projects).toHaveLength(2);
+      } finally {
+        store.close();
+      }
+    },
+    20_000
+  );
+
   it("creates, confirms and persists requirements while broadcasting changes", async () => {
     const store = createStore();
     const repository = {

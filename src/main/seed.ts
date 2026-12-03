@@ -82,10 +82,14 @@ export function createSeedState(): AppSnapshot {
 
   return {
     schemaVersion: 1,
+    projects: [],
     project: {
       id: "project-demo",
       name: "迷你库存协作开发",
       repositoryName: "team-agent-demo / inventory-demo",
+      repositoryUrl: null,
+      workspaceDirectory: "demo-workspace",
+      source: "demo",
       planVersion: 0,
       createdAt: iso(-240_000),
       updatedAt: iso()

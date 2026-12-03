@@ -75,4 +75,51 @@ describe("SqliteStateStore", () => {
       store.close();
     }
   });
+
+  it("stores, switches and deletes independent projects", () => {
+    const store = new SqliteStateStore(temporaryDatabasePath());
+    try {
+      const first = store.load();
+      const now = new Date().toISOString();
+      const second = {
+        ...first,
+        project: {
+          ...first.project,
+          id: "project-second",
+          name: "第二个项目",
+          repositoryName: "team/second",
+          workspaceDirectory: "projects/project-second",
+          source: "init" as const,
+          planVersion: 0,
+          createdAt: now,
+          updatedAt: now
+        },
+        requirements: [],
+        plan: null,
+        tasks: [],
+        codeLinks: [],
+        testResults: [],
+        handovers: [],
+        impacts: [],
+        events: [],
+        updatedAt: now
+      };
+
+      store.createProject(second);
+      expect(store.load().project.id).toBe("project-second");
+      expect(store.listProjects()).toHaveLength(2);
+
+      store.setActiveProject(first.project.id);
+      expect(store.load().project.id).toBe(first.project.id);
+
+      const active = store.deleteProject("project-second");
+      expect(active.project.id).toBe(first.project.id);
+      expect(store.listProjects()).toHaveLength(1);
+      expect(() => store.deleteProject(first.project.id)).toThrow(
+        "至少需要保留一个项目"
+      );
+    } finally {
+      store.close();
+    }
+  });
 });

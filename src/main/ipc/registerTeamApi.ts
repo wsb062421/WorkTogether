@@ -6,10 +6,12 @@ import {
 } from "@shared/contracts";
 import {
   changeRequirementSchema,
+  createProjectSchema,
   createRequirementSchema,
   generatePlanSchema,
   memberSchema,
   mergeTaskSchema,
+  projectActionSchema,
   requirementActionSchema,
   resumeTaskSchema,
   reviewSchema,
@@ -24,6 +26,15 @@ export function registerTeamApi(
 ): void {
   ipcMain.handle(IPC_CHANNELS.getSnapshot, (_event, memberId) =>
     service.getSnapshot(memberSchema.parse(memberId))
+  );
+  ipcMain.handle(IPC_CHANNELS.createProject, (_event, input) =>
+    service.createProject(createProjectSchema.parse(input))
+  );
+  ipcMain.handle(IPC_CHANNELS.switchProject, (_event, input) =>
+    service.switchProject(projectActionSchema.parse(input))
+  );
+  ipcMain.handle(IPC_CHANNELS.deleteProject, (_event, input) =>
+    service.deleteProject(projectActionSchema.parse(input))
   );
   ipcMain.handle(IPC_CHANNELS.createRequirement, (_event, input) =>
     service.createRequirement(createRequirementSchema.parse(input))

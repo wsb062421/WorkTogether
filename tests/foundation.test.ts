@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { IPC_CHANNELS } from "@shared/contracts";
 import {
+  createProjectSchema,
   createRequirementSchema,
   memberSchema
 } from "@shared/validation";
@@ -26,6 +27,25 @@ describe("foundation contract", () => {
         content: "相同商品编号的库存记录需要合并。"
       }).success
     ).toBe(true);
+  });
+
+  it("validates project creation input at the IPC boundary", () => {
+    expect(
+      createProjectSchema.safeParse({
+        actorId: "member-a",
+        name: "课程协作",
+        repositoryName: "team/course-project",
+        source: "init"
+      }).success
+    ).toBe(true);
+    expect(
+      createProjectSchema.safeParse({
+        actorId: "member-a",
+        name: "课程协作",
+        repositoryName: "team/course-project",
+        source: "clone"
+      }).success
+    ).toBe(false);
   });
 });
 

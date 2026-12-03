@@ -3,6 +3,7 @@ import type {
   ActivityEvent,
   AppSnapshot,
   ChangeRequirementInput,
+  CreateProjectInput,
   CreateRequirementInput,
   GeneratePlanInput,
   Handover,
@@ -11,6 +12,8 @@ import type {
   MergeTaskInput,
   Plan,
   PlanTask,
+  Project,
+  ProjectActionInput,
   Requirement,
   RequirementActionInput,
   ResumeTaskInput,
@@ -20,6 +23,7 @@ import type {
   TestResult
 } from "@shared/contracts";
 import type { SqliteStateStore } from "../storage/SqliteStateStore";
+import { createSeedState } from "../seed";
 import {
   DeepSeekPlanner,
   type GeneratedPlanDraft
@@ -44,11 +48,113 @@ export class TeamAgentService {
   }
 
   async initialize(): Promise<void> {
-    await this.repository.ensureWorkspace();
+    await this.repository.ensureWorkspace(this.state.project);
   }
 
   getSnapshot(_memberId: MemberId): AppSnapshot {
-    return structuredClone(this.state);
+    return this.withProjectSummaries(this.state);
+  }
+
+  async createProject(input: CreateProjectInput): Promise<AppSnapshot> {
+    const name = input.name.trim();
+    const repositoryName = input.repositoryName.trim();
+    const timestamp = now();
+    const projectId = `project-${randomUUID()}`;
+    const workspaceDirectory = `projects/${projectId}`;
+    const project: Project = {
+      id: projectId,
+      name,
+      repositoryName,
+      repositoryUrl: input.repositoryUrl?.trim() || null,
+      workspaceDirectory,
+      source: input.source,
+      planVersion: 0,
+      createdAt: timestamp,
+      updatedAt: timestamp
+    };
+    const nextState: AppSnapshot = {
+      schemaVersion: 1,
+      projects: [],
+      project,
+      members: structuredClone(createSeedState().members),
+      requirements: [],
+      plan: null,
+      tasks: [],
+      codeLinks: [],
+      testResults: [],
+      handovers: [],
+      impacts: [],
+      events: [
+        {
+          id: `event-${randomUUID()}`,
+          type: "project_created",
+          actorId: input.actorId,
+          objectId: project.id,
+          summary: `创建项目：${project.name}`,
+          createdAt: timestamp
+        }
+      ],
+      updatedAt: timestamp
+    };
+
+    try {
+      await this.repository.ensureWorkspace(project);
+      this.store.createProject(nextState);
+      this.state = nextState;
+      this.notifyChange();
+      return this.withProjectSummaries(this.state);
+    } catch (error) {
+      await this.repository.deleteWorkspace(project).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async switchProject(input: ProjectActionInput): Promise<AppSnapshot> {
+    if (input.projectId === this.state.project.id) {
+      return this.withProjectSummaries(this.state);
+    }
+    const nextState = this.store.loadProject(input.projectId);
+    await this.repository.ensureWorkspace(nextState.project);
+    const timestamp = now();
+    nextState.project.updatedAt = timestamp;
+    nextState.updatedAt = timestamp;
+    nextState.events.unshift({
+      id: `event-${randomUUID()}`,
+      type: "project_switched",
+      actorId: input.actorId,
+      objectId: nextState.project.id,
+      summary: `切换到项目：${nextState.project.name}`,
+      createdAt: timestamp
+    });
+    this.state = nextState;
+    this.store.save(nextState);
+    this.notifyChange();
+    return this.withProjectSummaries(this.state);
+  }
+
+  async deleteProject(input: ProjectActionInput): Promise<AppSnapshot> {
+    if (this.runningTasks.size > 0) {
+      throw new Error("有任务正在执行，暂时不能删除项目");
+    }
+    if (this.store.listProjects().length <= 1) {
+      throw new Error("至少需要保留一个项目");
+    }
+    const target = this.store.loadProject(input.projectId);
+    await this.repository.deleteWorkspace(target.project);
+    this.state = this.store.deleteProject(input.projectId);
+    const timestamp = now();
+    this.state.events.unshift({
+      id: `event-${randomUUID()}`,
+      type: "project_deleted",
+      actorId: input.actorId,
+      objectId: target.project.id,
+      summary: `删除项目：${target.project.name}`,
+      createdAt: timestamp
+    });
+    this.state.updatedAt = timestamp;
+    this.state.project.updatedAt = timestamp;
+    this.persistAndNotify();
+    return this.withProjectSummaries(this.state);
   }
 
   async createRequirement(
@@ -252,6 +358,7 @@ export class TeamAgentService {
       let execution;
       try {
         execution = await this.repository.executeTask(
+          this.state.project,
           task.id,
           task.demoAction
         );
@@ -498,8 +605,12 @@ export class TeamAgentService {
     if (this.runningTasks.size > 0) {
       throw new Error("有任务正在执行，暂时不能重置演示数据");
     }
-    this.state = this.store.reset();
-    await this.repository.resetWorkspace();
+    if (this.state.project.source !== "demo") {
+      throw new Error("只有内置演示项目可以重置演示数据");
+    }
+    await this.repository.resetWorkspace(this.state.project);
+    this.state = createSeedState();
+    this.store.replaceProject(this.state);
     this.addEvent(
       "demo_reset",
       "member-a",
@@ -612,6 +723,13 @@ export class TeamAgentService {
       throw new Error("任务不存在");
     }
     return task;
+  }
+
+  private withProjectSummaries(state: AppSnapshot): AppSnapshot {
+    return {
+      ...structuredClone(state),
+      projects: this.store.listProjects()
+    };
   }
 
   private addEvent(

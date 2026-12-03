@@ -6,9 +6,9 @@ import {
   rmSync,
   writeFileSync
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import type { DemoAction } from "@shared/contracts";
+import type { DemoAction, Project } from "@shared/contracts";
 
 interface ProcessResult {
   code: number;
@@ -70,12 +70,27 @@ export class DemoRepositoryService {
     null;
 
   constructor(
-    private readonly workspacePath: string,
+    private readonly workspaceRoot: string,
     private readonly templatePath: string,
     private readonly pythonRoot = process.cwd()
   ) {}
 
-  async ensureWorkspace(): Promise<void> {
+  private workspacePath(project: Project): string {
+    const target = resolve(this.workspaceRoot, project.workspaceDirectory);
+    const root = resolve(this.workspaceRoot);
+    const pathFromRoot = relative(root, target);
+    if (
+      isAbsolute(pathFromRoot) ||
+      pathFromRoot === ".." ||
+      pathFromRoot.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`)
+    ) {
+      throw new Error("项目工作区路径超出允许范围");
+    }
+    return target;
+  }
+
+  async ensureWorkspace(project: Project): Promise<void> {
+    const workspacePath = this.workspacePath(project);
     const requiredFiles = [
       "app/inventory.py",
       "app/pricing.py",
@@ -85,14 +100,16 @@ export class DemoRepositoryService {
       "tests/test_orders.py"
     ];
 
-    const filesArePresent = requiredFiles.every((file) =>
-      existsSync(join(this.workspacePath, file))
-    );
+    const filesArePresent =
+      project.source !== "demo" ||
+      requiredFiles.every((file) =>
+        existsSync(join(workspacePath, file))
+      );
     const gitCheck = filesArePresent
       ? await this.runCommand(
           "git",
           ["rev-parse", "--is-inside-work-tree"],
-          this.workspacePath
+          workspacePath
         )
       : null;
     const workspaceIsUsable =
@@ -100,27 +117,54 @@ export class DemoRepositoryService {
       gitCheck?.code === 0 &&
       gitCheck.stdout.trim() === "true";
     if (!workspaceIsUsable) {
-      await this.resetWorkspace();
+      await this.resetWorkspace(project);
     }
   }
 
-  async resetWorkspace(): Promise<void> {
-    if (existsSync(this.workspacePath)) {
-      rmSync(this.workspacePath, { recursive: true, force: true });
+  async resetWorkspace(project: Project): Promise<void> {
+    const workspacePath = this.workspacePath(project);
+    if (existsSync(workspacePath)) {
+      await this.removePathWithRetry(workspacePath);
     }
-    mkdirSync(dirname(this.workspacePath), { recursive: true });
-    cpSync(this.templatePath, this.workspacePath, { recursive: true });
+    mkdirSync(dirname(workspacePath), { recursive: true });
+
+    if (project.source === "clone") {
+      if (!project.repositoryUrl) {
+        throw new Error("克隆项目缺少仓库地址");
+      }
+      const clone = await this.runCommand(
+        "git",
+        ["clone", "--depth", "1", "--", project.repositoryUrl, workspacePath],
+        dirname(workspacePath),
+        60_000
+      );
+      if (clone.code !== 0) {
+        throw new Error(`克隆项目失败：${clone.stderr}`);
+      }
+    } else if (project.source === "demo") {
+      cpSync(this.templatePath, workspacePath, { recursive: true });
+    } else {
+      mkdirSync(workspacePath, { recursive: true });
+      writeFileSync(
+        join(workspacePath, "README.md"),
+        `# ${project.name}\n\n项目由 WorkTogether 创建。\n`,
+        "utf8"
+      );
+    }
+
     const init = await this.runCommand(
       "git",
       ["init", "-b", "main"],
-      this.workspacePath
+      workspacePath
     );
-    if (init.code !== 0) {
+    const alreadyGitRepository =
+      init.stderr.includes("Reinitialized existing Git repository");
+    if (init.code !== 0 && !alreadyGitRepository) {
       throw new Error(`初始化演示仓库失败：${init.stderr}`);
     }
-    await this.commitAll("初始化演示仓库");
+    await this.commitAll(workspacePath, `初始化项目：${project.name}`);
 
-    const verification = await this.runGit([
+    const verification = await this.runGit(workspacePath, [
       "rev-parse",
       "--verify",
       "HEAD"
@@ -130,7 +174,15 @@ export class DemoRepositoryService {
     }
   }
 
+  async deleteWorkspace(project: Project): Promise<void> {
+    const workspacePath = this.workspacePath(project);
+    if (existsSync(workspacePath)) {
+      await this.removePathWithRetry(workspacePath);
+    }
+  }
+
   async executeTask(
+    project: Project,
     taskId: string,
     action: DemoAction
   ): Promise<{
@@ -144,13 +196,24 @@ export class DemoRepositoryService {
     stdout: string;
     stderr: string;
   }> {
-    await this.ensureWorkspace();
+    await this.ensureWorkspace(project);
+    const workspacePath = this.workspacePath(project);
     const recipe = solutionByAction[action];
-    const targetPath = join(this.workspacePath, recipe.file);
+    const testPath = join(workspacePath, recipe.testFile);
+    if (!existsSync(testPath)) {
+      throw new Error(
+        `当前项目缺少任务测试文件 ${recipe.testFile}，该协作演示任务不能用于这个项目`
+      );
+    }
+    const targetPath = join(workspacePath, recipe.file);
     mkdirSync(dirname(targetPath), { recursive: true });
     writeFileSync(targetPath, recipe.content, "utf8");
 
-    const diffResult = await this.runGit(["diff", "--", recipe.file]);
+    const diffResult = await this.runGit(workspacePath, [
+      "diff",
+      "--",
+      recipe.file
+    ]);
     const python = this.resolvePython();
     const command = python
       ? `${python.display} -m pytest -q ${recipe.testFile}`
@@ -161,7 +224,7 @@ export class DemoRepositoryService {
       test = await this.runCommand(
         python.command,
         [...python.prefixArgs, "-m", "pytest", "-q", recipe.testFile],
-        this.workspacePath,
+        workspacePath,
         45_000
       );
     } else {
@@ -176,8 +239,11 @@ export class DemoRepositoryService {
 
     let commit = "";
     if (test.code === 0) {
-      await this.commitAll(`完成任务 ${taskId}：${recipe.file}`);
-      const rev = await this.runGit(["rev-parse", "HEAD"]);
+      await this.commitAll(
+        workspacePath,
+        `完成任务 ${taskId}：${recipe.file}`
+      );
+      const rev = await this.runGit(workspacePath, ["rev-parse", "HEAD"]);
       commit = rev.stdout.trim();
     }
 
@@ -196,13 +262,17 @@ export class DemoRepositoryService {
     };
   }
 
-  readFile(filePath: string): string {
-    return readFileSync(join(this.workspacePath, filePath), "utf8");
+  readFile(project: Project, filePath: string): string {
+    return readFileSync(join(this.workspacePath(project), filePath), "utf8");
   }
 
-  private async commitAll(message: string): Promise<ProcessResult> {
-    await this.runGit(["add", "."]);
+  private async commitAll(
+    workspacePath: string,
+    message: string
+  ): Promise<ProcessResult> {
+    await this.runGit(workspacePath, ["add", "."]);
     return this.runGit(
+      workspacePath,
       [
         "commit",
         "-m",
@@ -213,6 +283,7 @@ export class DemoRepositoryService {
   }
 
   private runGit(
+    workspacePath: string,
     args: string[],
     allowEmptyFailure = false
   ): Promise<ProcessResult> {
@@ -225,13 +296,29 @@ export class DemoRepositoryService {
         "user.email=demo@local",
         ...args
       ],
-      this.workspacePath
+      workspacePath
     ).then((result) => {
       if (result.code !== 0 && !allowEmptyFailure) {
         throw new Error(result.stderr || `git ${args.join(" ")} 失败`);
       }
       return result;
     });
+  }
+
+  private async removePathWithRetry(path: string): Promise<void> {
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      try {
+        rmSync(path, { recursive: true, force: true });
+        return;
+      } catch (error) {
+        if (attempt === 4) {
+          throw error;
+        }
+        await new Promise((resolvePromise) =>
+          setTimeout(resolvePromise, attempt * 250)
+        );
+      }
+    }
   }
 
   private resolvePython():

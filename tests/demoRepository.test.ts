@@ -5,8 +5,9 @@ import {
   writeFileSync
 } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import type { Project } from "@shared/contracts";
 import { DemoRepositoryService } from "../src/main/services/DemoRepositoryService";
 import { pythonExecutable } from "./helpers/python";
 
@@ -14,14 +15,28 @@ const temporaryDirectories: string[] = [];
 
 function createWorkspace(): {
   workspace: string;
+  project: Project;
   service: DemoRepositoryService;
 } {
   const workspace = mkdtempSync(join(process.cwd(), ".tmp-day3-repo-"));
   temporaryDirectories.push(workspace);
+  const now = new Date().toISOString();
+  const project: Project = {
+    id: `project-${basename(workspace)}`,
+    name: "测试项目",
+    repositoryName: "test/project",
+    repositoryUrl: null,
+    workspaceDirectory: basename(workspace),
+    source: "demo",
+    planVersion: 0,
+    createdAt: now,
+    updatedAt: now
+  };
   return {
     workspace,
+    project,
     service: new DemoRepositoryService(
-      workspace,
+      dirname(workspace),
       join(process.cwd(), "demo-template"),
       process.cwd()
     )
@@ -53,11 +68,11 @@ describe("DemoRepositoryService", () => {
   it(
     "repairs a workspace whose Git metadata is incomplete",
     async () => {
-      const { workspace, service } = createWorkspace();
-      await service.resetWorkspace();
+      const { workspace, project, service } = createWorkspace();
+      await service.resetWorkspace(project);
 
       rmSync(join(workspace, ".git", "HEAD"), { force: true });
-      await service.ensureWorkspace();
+      await service.ensureWorkspace(project);
 
       const git = spawnSync("git", ["rev-parse", "--is-inside-work-tree"], {
         cwd: workspace,
@@ -71,13 +86,14 @@ describe("DemoRepositoryService", () => {
   );
 
   it("runs a real failing baseline, applies code, runs pytest and commits", async () => {
-    const { workspace, service } = createWorkspace();
-    await service.resetWorkspace();
+    const { workspace, project, service } = createWorkspace();
+    await service.resetWorkspace(project);
 
     const baseline = runTests(workspace, "tests/test_inventory.py");
     expect(baseline.status).not.toBe(0);
 
     const result = await service.executeTask(
+      project,
       "task-inventory",
       "inventory_summary"
     );
@@ -88,7 +104,7 @@ describe("DemoRepositoryService", () => {
     expect(result.command).toContain("-m pytest");
     expect(result.diff).toContain("summary.get");
     expect(result.commit).toMatch(/^[0-9a-f]{40}$/);
-    expect(service.readFile("app/inventory.py")).toContain(
+    expect(service.readFile(project, "app/inventory.py")).toContain(
       'summary[sku] = summary.get(sku, 0) + item["quantity"]'
     );
 
@@ -101,8 +117,8 @@ describe("DemoRepositoryService", () => {
   });
 
   it("keeps failure evidence and allows a clean retry", async () => {
-    const { workspace, service } = createWorkspace();
-    await service.resetWorkspace();
+    const { workspace, project, service } = createWorkspace();
+    await service.resetWorkspace(project);
 
     writeFileSync(
       join(workspace, "tests", "test_inventory.py"),
@@ -114,6 +130,7 @@ describe("DemoRepositoryService", () => {
     );
 
     const failed = await service.executeTask(
+      project,
       "task-inventory-failed",
       "inventory_summary"
     );
@@ -127,6 +144,7 @@ describe("DemoRepositoryService", () => {
       join(workspace, "tests", "test_inventory.py")
     );
     const retried = await service.executeTask(
+      project,
       "task-inventory-retry",
       "inventory_summary"
     );

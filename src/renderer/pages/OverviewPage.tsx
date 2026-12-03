@@ -7,7 +7,7 @@ interface Props {
   snapshot: AppSnapshot;
   memberId: MemberId;
   onReset: () => Promise<void>;
-  onNavigate: (page: "overview" | "requirements" | "tasks" | "impact" | "delivery") => void;
+  onNavigate: (page: "projects" | "overview" | "requirements" | "tasks" | "impact" | "delivery") => void;
 }
 
 export default function OverviewPage({ snapshot, memberId, onReset, onNavigate }: Props) {
@@ -102,7 +102,7 @@ export default function OverviewPage({ snapshot, memberId, onReset, onNavigate }
       </section>
 
       {/* 4. 演示重置（二次确认，重置中禁用） */}
-      <section className="card">
+      {snapshot.project.source === "demo" && <section className="card">
         <div className="row-between">
           <div>
             <p className="eyebrow">演示控制</p>
@@ -144,7 +144,7 @@ export default function OverviewPage({ snapshot, memberId, onReset, onNavigate }
             重置失败：{resetError}。当前数据未被清空，请先结束正在执行的任务后再试。
           </div>
         )}
-      </section>
+      </section>}
 
       {/* 5. 最近活动时间线 */}
       <section className="card">

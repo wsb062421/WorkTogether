@@ -17,15 +17,22 @@ import type {
   Handover,
   Plan,
   PlanTask,
+  CreateProjectInput,
+  ProjectActionInput,
+  Project
 } from "@shared/contracts";
 
 // 初始快照数据
 const initialSnapshot: AppSnapshot = {
   schemaVersion: 1,
+  projects: [],
   project: {
     id: "proj-1",
     name: "迷你库存协作开发",
     repositoryName: "demo-repo",
+    repositoryUrl: null,
+    workspaceDirectory: "demo-workspace",
+    source: "demo",
     planVersion: 0,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -84,10 +91,14 @@ function clone<T>(data: T): T {
 
 export class MockTeamApi implements TeamApi {
   private snapshot: AppSnapshot = clone(initialSnapshot);
+  private projectSnapshots: Record<string, AppSnapshot> = {
+    [initialSnapshot.project.id]: clone(initialSnapshot)
+  };
   private listeners: (() => void)[] = [];
 
   private triggerChange() {
     this.snapshot.updatedAt = new Date().toISOString();
+    this.projectSnapshots[this.snapshot.project.id] = clone(this.snapshot);
     // 模拟异步广播，与真实主进程行为一致
     setTimeout(() => {
       this.listeners.forEach((listener) => listener());
@@ -97,7 +108,89 @@ export class MockTeamApi implements TeamApi {
   async getSnapshot(memberId: MemberId): Promise<AppSnapshot> {
     // 模拟网络延迟
     await new Promise((resolve) => setTimeout(resolve, 300));
-    return clone(this.snapshot);
+    return clone({
+      ...this.snapshot,
+      projects: Object.values(this.projectSnapshots).map((state) => ({
+        id: state.project.id,
+        name: state.project.name,
+        repositoryName: state.project.repositoryName,
+        repositoryUrl: state.project.repositoryUrl,
+        workspaceDirectory: state.project.workspaceDirectory,
+        source: state.project.source,
+        planVersion: state.project.planVersion,
+        requirementCount: state.requirements.length,
+        taskCount: state.tasks.length,
+        createdAt: state.project.createdAt,
+        updatedAt: state.project.updatedAt
+      }))
+    });
+  }
+
+  async createProject(input: CreateProjectInput): Promise<AppSnapshot> {
+    const timestamp = new Date().toISOString();
+    const project: Project = {
+      id: `proj-${Date.now()}`,
+      name: input.name,
+      repositoryName: input.repositoryName,
+      repositoryUrl: input.repositoryUrl ?? null,
+      workspaceDirectory: `projects/${Date.now()}`,
+      source: input.source,
+      planVersion: 0,
+      createdAt: timestamp,
+      updatedAt: timestamp
+    };
+    const state = clone(initialSnapshot);
+    state.project = project;
+    state.requirements = [];
+    state.plan = null;
+    state.tasks = [];
+    state.codeLinks = [];
+    state.testResults = [];
+    state.handovers = [];
+    state.impacts = [];
+    state.events = [
+      {
+        id: `evt-${Date.now()}`,
+        type: "project_created",
+        actorId: input.actorId,
+        objectId: project.id,
+        summary: `创建项目：${project.name}`,
+        createdAt: timestamp
+      }
+    ];
+    this.projectSnapshots[project.id] = clone(state);
+    this.snapshot = state;
+    this.triggerChange();
+    return this.getSnapshot(input.actorId);
+  }
+
+  async switchProject(input: ProjectActionInput): Promise<AppSnapshot> {
+    const next = this.projectSnapshots[input.projectId];
+    if (!next) throw new Error("项目不存在");
+    this.snapshot = clone(next);
+    this.snapshot.events.unshift({
+      id: `evt-${Date.now()}`,
+      type: "project_switched",
+      actorId: input.actorId,
+      objectId: input.projectId,
+      summary: `切换到项目：${this.snapshot.project.name}`,
+      createdAt: new Date().toISOString()
+    });
+    this.triggerChange();
+    return this.getSnapshot(input.actorId);
+  }
+
+  async deleteProject(input: ProjectActionInput): Promise<AppSnapshot> {
+    if (Object.keys(this.projectSnapshots).length <= 1) {
+      throw new Error("至少需要保留一个项目");
+    }
+    const deleted = this.snapshot.project.id === input.projectId;
+    delete this.projectSnapshots[input.projectId];
+    if (deleted) {
+      this.snapshot = clone(Object.values(this.projectSnapshots)[0]);
+    }
+    this.triggerChange();
+    return this.getSnapshot(input.actorId);
   }
 
   async createRequirement(input: CreateRequirementInput): Promise<Requirement> {

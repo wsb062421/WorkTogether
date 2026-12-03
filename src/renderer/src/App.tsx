@@ -8,6 +8,7 @@ import RequirementsPage from "../pages/RequirementsPage";
 import TasksPage from "../pages/TasksPage";
 import ImpactPage from "../pages/ImpactPage";
 import DeliveryPage from "../pages/DeliveryPage";
+import ProjectsPage from "../pages/ProjectsPage";
 
 function currentMember(): MemberId {
   return new URLSearchParams(window.location.search).get("member") === "member-b"
@@ -48,9 +49,37 @@ export default function App() {
     await load();
   };
 
+  const handleCreateProject = async (
+    input: Parameters<typeof teamApi.createProject>[0]
+  ) => {
+    const next = await teamApi.createProject(input);
+    setSnapshot(next);
+    setActivePage("overview");
+  };
+
+  const handleSwitchProject = async (projectId: string) => {
+    const next = await teamApi.switchProject({ actorId: memberId, projectId });
+    setSnapshot(next);
+  };
+
+  const handleDeleteProject = async (projectId: string) => {
+    const next = await teamApi.deleteProject({ actorId: memberId, projectId });
+    setSnapshot(next);
+  };
+
   const renderPage = () => {
     if (!snapshot) return null;
     switch (activePage) {
+      case "projects":
+        return (
+          <ProjectsPage
+            snapshot={snapshot}
+            memberId={memberId}
+            onCreate={handleCreateProject}
+            onSwitch={handleSwitchProject}
+            onDelete={handleDeleteProject}
+          />
+        );
       case "overview":
         return <OverviewPage snapshot={snapshot} memberId={memberId} onReset={handleReset} onNavigate={setActivePage} />;
       case "requirements":
@@ -95,6 +124,7 @@ export default function App() {
       activePage={activePage}
       error={snapshot ? error : null}
       onNavigate={setActivePage}
+      onSwitchProject={handleSwitchProject}
     >
       {snapshot ? renderPage() : renderFallback()}
     </Layout>

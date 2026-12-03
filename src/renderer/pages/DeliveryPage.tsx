@@ -31,6 +31,9 @@ const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
 
 const EVENT_LABEL: Record<ActivityEvent["type"], string> = {
   project_seeded: "项目初始化",
+  project_created: "项目创建",
+  project_switched: "项目切换",
+  project_deleted: "项目删除",
   requirement_created: "需求提出",
   requirement_confirmed: "需求确认",
   requirement_rejected: "需求否决",

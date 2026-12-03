@@ -23,11 +23,30 @@ export type DemoAction =
   | "discount_rule"
   | "stock_validation";
 
+export type ProjectSource = "demo" | "init" | "clone";
+
 export interface Project {
   id: string;
   name: string;
   repositoryName: string;
+  repositoryUrl: string | null;
+  workspaceDirectory: string;
+  source: ProjectSource;
   planVersion: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  repositoryName: string;
+  repositoryUrl: string | null;
+  workspaceDirectory: string;
+  source: ProjectSource;
+  planVersion: number;
+  requirementCount: number;
+  taskCount: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -121,6 +140,9 @@ export interface ImpactReport {
 
 export type EventType =
   | "project_seeded"
+  | "project_created"
+  | "project_switched"
+  | "project_deleted"
   | "requirement_created"
   | "requirement_confirmed"
   | "requirement_rejected"
@@ -145,6 +167,7 @@ export interface ActivityEvent {
 
 export interface AppSnapshot {
   schemaVersion: 1;
+  projects: ProjectSummary[];
   project: Project;
   members: Member[];
   requirements: Requirement[];
@@ -162,6 +185,19 @@ export interface CreateRequirementInput {
   actorId: MemberId;
   title: string;
   content: string;
+}
+
+export interface CreateProjectInput {
+  actorId: MemberId;
+  name: string;
+  repositoryName: string;
+  source: Exclude<ProjectSource, "demo">;
+  repositoryUrl?: string;
+}
+
+export interface ProjectActionInput {
+  actorId: MemberId;
+  projectId: string;
 }
 
 export interface RequirementActionInput {
@@ -214,6 +250,9 @@ export interface ApiResult<T> {
 
 export interface TeamApi {
   getSnapshot(memberId: MemberId): Promise<AppSnapshot>;
+  createProject(input: CreateProjectInput): Promise<AppSnapshot>;
+  switchProject(input: ProjectActionInput): Promise<AppSnapshot>;
+  deleteProject(input: ProjectActionInput): Promise<AppSnapshot>;
   createRequirement(
     input: CreateRequirementInput
   ): Promise<Requirement>;
@@ -240,6 +279,9 @@ export interface TeamApi {
 
 export const IPC_CHANNELS = {
   getSnapshot: "team-api:get-snapshot",
+  createProject: "team-api:create-project",
+  switchProject: "team-api:switch-project",
+  deleteProject: "team-api:delete-project",
   createRequirement: "team-api:create-requirement",
   confirmRequirement: "team-api:confirm-requirement",
   rejectRequirement: "team-api:reject-requirement",

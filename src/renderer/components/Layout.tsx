@@ -2,7 +2,13 @@
 import type { ReactNode } from "react";
 import type { AppSnapshot, MemberId } from "@shared/contracts";
 
-export type PageKey = "overview" | "requirements" | "tasks" | "impact" | "delivery";
+export type PageKey =
+  | "projects"
+  | "overview"
+  | "requirements"
+  | "tasks"
+  | "impact"
+  | "delivery";
 
 interface LayoutProps {
   snapshot: AppSnapshot | null;
@@ -10,10 +16,12 @@ interface LayoutProps {
   activePage: PageKey;
   error: string | null;
   onNavigate: (page: PageKey) => void;
+  onSwitchProject: (projectId: string) => Promise<void>;
   children: ReactNode;
 }
 
 const NAV_ITEMS: { key: PageKey; label: string }[] = [
+  { key: "projects", label: "项目管理" },
   { key: "overview", label: "项目总览" },
   { key: "requirements", label: "需求与计划" },
   { key: "tasks", label: "任务执行" },
@@ -27,6 +35,7 @@ export default function Layout({
   activePage,
   error,
   onNavigate,
+  onSwitchProject,
   children,
 }: LayoutProps) {
   const member = snapshot?.members.find((item) => item.id === memberId);
@@ -93,6 +102,22 @@ export default function Layout({
             <p className="page-subtitle">{snapshot?.project.repositoryName ?? "共享仓库正在载入"}</p>
           </div>
           <div className="topbar-status">
+            <label className="project-switcher">
+              <span className="status-label">当前项目</span>
+              <select
+                value={snapshot?.project.id ?? ""}
+                disabled={!snapshot || snapshot.projects.length <= 1}
+                onChange={(event) => {
+                  void onSwitchProject(event.target.value);
+                }}
+              >
+                {(snapshot?.projects ?? []).map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name}
+                  </option>
+                ))}
+              </select>
+            </label>
             <div className="member-chip">
               <span className={`dot ${member?.status === "online" ? "online" : "offline"}`} />
               <span className="member-copy">

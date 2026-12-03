@@ -24,7 +24,7 @@ async function bootstrap(): Promise<void> {
   const service = new TeamAgentService(
     store,
     new DemoRepositoryService(
-      join(dataRoot, "demo-workspace"),
+      dataRoot,
       join(appRoot, "demo-template")
     ),
     new DeepSeekPlanner(),
