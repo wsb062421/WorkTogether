@@ -84,11 +84,21 @@ export class DemoRepositoryService {
       "tests/test_pricing.py",
       "tests/test_orders.py"
     ];
+
+    const filesArePresent = requiredFiles.every((file) =>
+      existsSync(join(this.workspacePath, file))
+    );
+    const gitCheck = filesArePresent
+      ? await this.runCommand(
+          "git",
+          ["rev-parse", "--is-inside-work-tree"],
+          this.workspacePath
+        )
+      : null;
     const workspaceIsUsable =
-      existsSync(join(this.workspacePath, ".git")) &&
-      requiredFiles.every((file) =>
-        existsSync(join(this.workspacePath, file))
-      );
+      filesArePresent &&
+      gitCheck?.code === 0 &&
+      gitCheck.stdout.trim() === "true";
     if (!workspaceIsUsable) {
       await this.resetWorkspace();
     }
@@ -109,6 +119,15 @@ export class DemoRepositoryService {
       throw new Error(`初始化演示仓库失败：${init.stderr}`);
     }
     await this.commitAll("初始化演示仓库");
+
+    const verification = await this.runGit([
+      "rev-parse",
+      "--verify",
+      "HEAD"
+    ]);
+    if (!verification.stdout.trim()) {
+      throw new Error("演示仓库初始化后缺少有效提交");
+    }
   }
 
   async executeTask(

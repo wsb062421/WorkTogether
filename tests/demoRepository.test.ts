@@ -50,6 +50,26 @@ afterEach(() => {
 });
 
 describe("DemoRepositoryService", () => {
+  it(
+    "repairs a workspace whose Git metadata is incomplete",
+    async () => {
+      const { workspace, service } = createWorkspace();
+      await service.resetWorkspace();
+
+      rmSync(join(workspace, ".git", "HEAD"), { force: true });
+      await service.ensureWorkspace();
+
+      const git = spawnSync("git", ["rev-parse", "--is-inside-work-tree"], {
+        cwd: workspace,
+        encoding: "utf8",
+        windowsHide: true
+      });
+      expect(git.status).toBe(0);
+      expect(git.stdout.trim()).toBe("true");
+    },
+    15_000
+  );
+
   it("runs a real failing baseline, applies code, runs pytest and commits", async () => {
     const { workspace, service } = createWorkspace();
     await service.resetWorkspace();
